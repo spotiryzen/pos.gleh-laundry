@@ -1,0 +1,221 @@
+{
+  "name": "Gleh Laundry — WhatsApp Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gleh-whatsapp-notifications",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-webhook-in",
+      "name": "Webhook POST (Header Auth)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_WEBHOOK_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Gleh Webhook Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nif (!body || body.schema_version !== '1.0') {\n  throw new Error('Invalid schema_version');\n}\nif (!body.event_id || !body.event_type || !body.customer?.phone || !body.order?.invoice_number) {\n  throw new Error('Missing required fields in webhook payload');\n}\nif (body.customer.whatsapp_consent !== true) {\n  throw new Error('Customer has not granted WhatsApp consent');\n}\nreturn [{ json: body }];"
+      },
+      "id": "node-validate",
+      "name": "Validate Payload & Event ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "ORDER_CREATED",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "ORDER_CREATED"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "ORDER_READY",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "ORDER_READY"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "PAYMENT_RECEIVED",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "PAYMENT_RECEIVED"
+            }
+          ]
+        }
+      },
+      "id": "node-switch",
+      "name": "Switch Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst rp = (n) => 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID');\nconst fmtDate = (d) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date(d));\nconst payLabel = { PAID: 'Lunas', PARTIAL: 'DP', UNPAID: 'Belum Bayar', REFUNDED: 'Dikembalikan' }[data.order.payment_status] || 'Belum Bayar';\nconst itemsText = (data.order.items || []).map((i) => `${i.service}\\n${i.quantity} ${i.unit} x ${rp(i.unit_price)} = ${rp(i.subtotal)}`).join('\\n\\n');\n\nconst message = [\n  '*GLEH LAUNDRY*',\n  data.business.tagline || 'Bersih, Harum dan Cepat.',\n  '',\n  `Halo, Kak ${data.customer.name}.`,\n  'Pesanan laundry Anda telah kami terima.',\n  '',\n  '*STRUK TRANSAKSI*',\n  `No. Pesanan: ${data.order.invoice_number}`,\n  `Tanggal: ${fmtDate(data.order.date)}`,\n  '',\n  itemsText,\n  '',\n  `Subtotal: ${rp(data.order.subtotal)}`,\n  `Diskon: ${rp(data.order.discount)}`,\n  `*Total: ${rp(data.order.total)}*`,\n  `Dibayar: ${rp(data.order.paid)}`,\n  `Sisa pembayaran: ${rp(data.order.remaining)}`,\n  `Status: ${payLabel}`,\n  `Estimasi selesai: ${fmtDate(data.order.estimated_finish)}`,\n  '',\n  'Terima kasih telah memilih Gleh Laundry.'\n].join('\\n');\n\nreturn [{ json: { ...data, formatted_message: message, to_phone: data.customer.phone.replace(/^\\+/, ''), template_name: 'gleh_order_created' } }];"
+      },
+      "id": "node-fmt-created",
+      "name": "Format ORDER_CREATED",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst rp = (n) => 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID');\nconst message = [\n  `Halo, Kak ${data.customer.name}!`,\n  '',\n  `Laundry Anda dengan nomor pesanan *${data.order.invoice_number}* sudah selesai dan siap diambil.`,\n  '',\n  `Sisa pembayaran: ${rp(data.order.remaining)}`,\n  '',\n  'Terima kasih telah mempercayakan cucian Anda kepada Gleh Laundry.',\n  '*Bersih, Harum dan Cepat.*'\n].join('\\n');\nreturn [{ json: { ...data, formatted_message: message, to_phone: data.customer.phone.replace(/^\\+/, ''), template_name: 'gleh_order_ready' } }];"
+      },
+      "id": "node-fmt-ready",
+      "name": "Format ORDER_READY",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst rp = (n) => 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID');\nconst payLabel = { PAID: 'Lunas', PARTIAL: 'DP', UNPAID: 'Belum Bayar', REFUNDED: 'Dikembalikan' }[data.order.payment_status] || 'Belum Bayar';\nconst message = [\n  `Halo, Kak ${data.customer.name}.`,\n  '',\n  `Pembayaran untuk pesanan ${data.order.invoice_number} telah kami terima.`,\n  '',\n  `Pembayaran: ${rp(data.order.payment_amount ?? data.order.paid)}`,\n  `Total dibayar: ${rp(data.order.paid)}`,\n  `Sisa pembayaran: ${rp(data.order.remaining)}`,\n  `Status: ${payLabel}`,\n  '',\n  'Terima kasih.',\n  'Gleh Laundry.'\n].join('\\n');\nreturn [{ json: { ...data, formatted_message: message, to_phone: data.customer.phone.replace(/^\\+/, ''), template_name: 'gleh_payment_received' } }];"
+      },
+      "id": "node-fmt-payment",
+      "name": "Format PAYMENT_RECEIVED",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"recipient_type\": \"individual\",\n  \"to\": \"{{ $json.to_phone }}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"preview_url\": false,\n    \"body\": {{ JSON.stringify($json.formatted_message) }}\n  }\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "node-send-wa",
+      "name": "Send WhatsApp Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1240, 300],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_WHATSAPP_CLOUD_API_CREDENTIAL_ID",
+          "name": "Meta WhatsApp Cloud API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_APP_URL }}/api/webhooks/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"event_id\": \"{{ $('Validate Payload & Event ID').item.json.event_id }}\",\n  \"status\": \"SENT\",\n  \"provider_message_id\": \"{{ $json.messages?.[0]?.id || '' }}\"\n}"
+      },
+      "id": "node-cb-sent",
+      "name": "Callback Status SENT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 220],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_APP_URL }}/api/webhooks/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"event_id\": \"{{ $('Validate Payload & Event ID').item.json.event_id }}\",\n  \"status\": \"FAILED\",\n  \"error_message\": {{ JSON.stringify($json.message || 'Gagal mengirim pesan melalui WhatsApp Cloud API') }}\n}"
+      },
+      "id": "node-cb-failed",
+      "name": "Callback Status FAILED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 420],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook POST (Header Auth)": {
+      "main": [[{ "node": "Validate Payload & Event ID", "type": "main", "index": 0 }]]
+    },
+    "Validate Payload & Event ID": {
+      "main": [[{ "node": "Switch Event Type", "type": "main", "index": 0 }]]
+    },
+    "Switch Event Type": {
+      "main": [
+        [{ "node": "Format ORDER_CREATED", "type": "main", "index": 0 }],
+        [{ "node": "Format ORDER_READY", "type": "main", "index": 0 }],
+        [{ "node": "Format PAYMENT_RECEIVED", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format ORDER_CREATED": {
+      "main": [[{ "node": "Send WhatsApp Message", "type": "main", "index": 0 }]]
+    },
+    "Format ORDER_READY": {
+      "main": [[{ "node": "Send WhatsApp Message", "type": "main", "index": 0 }]]
+    },
+    "Format PAYMENT_RECEIVED": {
+      "main": [[{ "node": "Send WhatsApp Message", "type": "main", "index": 0 }]]
+    },
+    "Send WhatsApp Message": {
+      "main": [
+        [{ "node": "Callback Status SENT", "type": "main", "index": 0 }],
+        [{ "node": "Callback Status FAILED", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  }
+}

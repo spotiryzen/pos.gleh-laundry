@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/[...route].ts": {
+      "runtime": "@vercel/node@3.2.14",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/[...route]"
+    },
+    {
+      "source": "/((?!api/|assets/|brand/|favicon\\.png).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

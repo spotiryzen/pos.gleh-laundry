@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-emerald: #00545F;
+  --brand-teal: #007D80;
+  --brand-teal-hover: #009C95;
+  --brand-aqua: #00C1DE;
+  --brand-ocean: #00A8C8;
+
+  --background: #F6FAFA;
+  --surface: #FFFFFF;
+  --surface-muted: #E8F7F8;
+
+  --foreground: #123B43;
+  --muted-foreground: #647C80;
+  --border: #DCE8EA;
+
+  --success: #21865D;
+  --warning: #B7791F;
+  --danger: #C54B4B;
+
+  --radius: 8px;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    @apply bg-background text-foreground font-sans text-[14px] leading-relaxed;
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-aqua);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 80mm thermal receipt print styles */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .receipt-print-area {
+    width: 72mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+}

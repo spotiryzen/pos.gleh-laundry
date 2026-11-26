@@ -1,0 +1,115 @@
+{
+  "name": "Gleh Laundry — WhatsApp Retry Worker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "node-schedule",
+      "name": "Schedule Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_APP_URL }}/api/internal/notifications/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"limit\": 20,\n  \"lease_seconds\": 300\n}"
+      },
+      "id": "node-claim",
+      "name": "Claim Pending Notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst items = resp?.data?.items ?? [];\n// Skip any record that already has a provider_message_id (prevents duplicate sends on uncertain prior responses)\nreturn items\n  .filter((row) => !row.provider_message_id && row.attempts <= row.max_attempts)\n  .map((row) => ({ json: row }));"
+      },
+      "id": "node-filter-eligible",
+      "name": "Check Retry Eligibility",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_N8N_NOTIFICATION_WEBHOOK_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}"
+      },
+      "id": "node-dispatch-retry",
+      "name": "Dispatch to Notification Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 300],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_WEBHOOK_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Gleh Webhook Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_APP_URL }}/api/webhooks/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"event_id\": \"{{ $('Check Retry Eligibility').item.json.event_id }}\",\n  \"status\": \"FAILED\",\n  \"error_message\": \"Gagal mengirim ulang melalui worker retry\"\n}"
+      },
+      "id": "node-retry-failed",
+      "name": "Report Retry Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 420],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Every 5 Minutes": {
+      "main": [[{ "node": "Claim Pending Notifications", "type": "main", "index": 0 }]]
+    },
+    "Claim Pending Notifications": {
+      "main": [[{ "node": "Check Retry Eligibility", "type": "main", "index": 0 }]]
+    },
+    "Check Retry Eligibility": {
+      "main": [[{ "node": "Dispatch to Notification Workflow", "type": "main", "index": 0 }]]
+    },
+    "Dispatch to Notification Workflow": {
+      "main": [
+        [],
+        [{ "node": "Report Retry Failure", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  }
+}

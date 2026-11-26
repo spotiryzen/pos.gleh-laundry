@@ -1,0 +1,91 @@
+{
+  "name": "Gleh Laundry — WhatsApp Delivery Status",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gleh-whatsapp-delivery-status",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-delivery-in",
+      "name": "Receive Verified Meta Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "notes": "Receives Meta WhatsApp status events forwarded from Vercel /api/webhooks/meta/whatsapp AFTER raw-body X-Hub-Signature-256 HMAC verification.",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst entries = body?.entry ?? [];\nconst results = [];\n\nconst statusMap = {\n  sent: 'SENT',\n  delivered: 'DELIVERED',\n  read: 'READ',\n  failed: 'FAILED'\n};\n\nfor (const entry of entries) {\n  for (const change of entry.changes ?? []) {\n    const statuses = change?.value?.statuses ?? [];\n    for (const st of statuses) {\n      const mapped = statusMap[st.status];\n      if (!mapped) continue;\n      results.push({\n        json: {\n          provider_message_id: st.id,\n          status: mapped,\n          error_message: st.errors?.[0]?.title || null,\n          timestamp: st.timestamp || null,\n          event_id: st.biz_opaque_callback_data || null\n        }\n      });\n    }\n  }\n}\n\nreturn results;"
+      },
+      "id": "node-normalize",
+      "name": "Normalize Provider Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.event_id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ]
+        }
+      },
+      "id": "node-has-event",
+      "name": "Has Event ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GLEH_APP_URL }}/api/webhooks/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"event_id\": \"{{ $json.event_id }}\",\n  \"status\": \"{{ $json.status }}\",\n  \"provider_message_id\": \"{{ $json.provider_message_id }}\",\n  \"error_message\": {{ JSON.stringify($json.error_message) }}\n}"
+      },
+      "id": "node-cb-delivery",
+      "name": "Send Callback to Vercel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GLEH_CALLBACK_CREDENTIAL_ID",
+          "name": "Gleh Callback Bearer Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive Verified Meta Event": {
+      "main": [[{ "node": "Normalize Provider Status", "type": "main", "index": 0 }]]
+    },
+    "Normalize Provider Status": {
+      "main": [[{ "node": "Has Event ID?", "type": "main", "index": 0 }]]
+    },
+    "Has Event ID?": {
+      "main": [[{ "node": "Send Callback to Vercel", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  }
+}
