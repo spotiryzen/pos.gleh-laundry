@@ -5,7 +5,6 @@
   "outputDirectory": "dist",
   "functions": {
     "api/[...route].ts": {
-      "runtime": "@vercel/node@3.2.14",
       "maxDuration": 30
     }
   },
